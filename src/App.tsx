@@ -1427,6 +1427,9 @@ export default function App() {
   useEffect(() => {
     if (!actieveUitzending) return;
     if (lastSyncedRef.current === null) return; // nog niet geladen
+    // Verouderde waarde: het scherm is intussen al bijgewerkt (bijv. data uit Firebase kwam net binnen).
+    // Nooit een oude stand (zoals de lege template bij openen) over de database heen schrijven.
+    if (debouncedRundown !== currentRundownRef.current) return;
 
     const currentKey = toSyncKey(debouncedRundown);
     if (currentKey === lastSyncedRef.current) return; // niets veranderd
@@ -1508,6 +1511,8 @@ export default function App() {
   }
 
   function handleSelectUitzending(u) {
+    // Zelfde draaiboek opnieuw gekozen: alleen het venster sluiten. Anders stopt het live opslaan ongemerkt.
+    if (actieveUitzending && String(actieveUitzending.id) === String(u.id)) { setShowUitzendingModal(false); return; }
     if (listenerRef.current) { listenerRef.current(); listenerRef.current = null; }
     lastSyncedRef.current = null;
     recentlyEdited.current.clear();
