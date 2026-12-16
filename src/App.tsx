@@ -676,6 +676,86 @@ function UitzendingModal({ open, uitzendingen, onSelect, onCreate, onClose, onDe
 // ════════════════════════════════════════════════════════════
 //  ZoekModal
 // ════════════════════════════════════════════════════════════
+// ════════════════════════════════════════════════════════════
+//  GeschiedenisModal — eerdere versies van een draaiboek terugzetten
+// ════════════════════════════════════════════════════════════
+const GESCH_INTERVAL_MS = 60000; // per draaiboek hooguit één kopie per minuut, hoeveel schermen er ook open zijn
+const GESCH_MAX = 60;            // per draaiboek de laatste 60 kopieën bewaren (ruim een uur actief werk)
+
+function GeschiedenisModal({ open, uitzId, onClose, onHerstel }) {
+  const [lijst, setLijst] = useState(null);
+  const [fout, setFout] = useState(false);
+  const [bevestig, setBevestig] = useState(null);
+  const [bezig, setBezig] = useState(false);
+
+  useEffect(() => {
+    if (!open || !uitzId) return;
+    setLijst(null); setFout(false); setBevestig(null); setBezig(false);
+    get(dbRef(db, `geschiedenisIndex/${uitzId}`))
+      .then(snap => {
+        const v = snap.exists() ? snap.val() : {};
+        setLijst(Object.entries(v).map(([k, m]) => ({ key: k, ...m })).sort((a, b) => b.tijd - a.tijd));
+      })
+      .catch(() => setFout(true));
+  }, [open, uitzId]);
+
+  if (!open) return null;
+
+  function tijdTekst(ts) {
+    const d = new Date(ts), nu = new Date();
+    const tijd = d.toLocaleTimeString("nl-NL", { hour: "2-digit", minute: "2-digit" });
+    return d.toDateString() === nu.toDateString() ? `Vandaag ${tijd}` : `${d.toLocaleDateString("nl-NL", { weekday: "short", day: "numeric", month: "short" })} ${tijd}`;
+  }
+
+  async function herstel(key) {
+    setBezig(true);
+    const ok = await onHerstel(key);
+    setBezig(false);
+    if (ok) onClose();
+  }
+
+  return (
+    <div style={{position:"fixed",inset:0,background:"rgba(0,0,0,0.5)",zIndex:1000,display:"flex",alignItems:"center",justifyContent:"center"}} onClick={onClose}>
+      <div style={{background:"#fff",borderRadius:10,width:520,maxWidth:"calc(100vw - 32px)",maxHeight:"80vh",display:"flex",flexDirection:"column",boxShadow:"0 20px 60px rgba(0,0,0,0.2)"}} onClick={e=>e.stopPropagation()}>
+        <div style={{padding:"14px 18px",borderBottom:`1px solid ${T.border}`}}>
+          <div style={{fontSize:14,fontWeight:700,color:T.text}}>🕘 Geschiedenis</div>
+          <div style={{fontSize:12,color:T.textMuted,marginTop:4}}>Is er tekst verdwenen? Kies een versie van vóór dat moment en zet die terug. De huidige stand wordt eerst bewaard, dus terugzetten kun je weer ongedaan maken.</div>
+        </div>
+        <div style={{overflowY:"auto",flex:1}}>
+          {fout && <div style={{padding:"16px 18px",color:"#EF4444",fontSize:12}}>De geschiedenis kon niet geladen worden. Probeer het opnieuw.</div>}
+          {!fout && lijst === null && <div style={{padding:"16px 18px",color:T.textMuted,fontSize:12}}>Laden…</div>}
+          {!fout && lijst && lijst.length === 0 && <div style={{padding:"16px 18px",color:T.textMuted,fontSize:12}}>Nog geen versies bewaard. Zodra er in dit draaiboek gewerkt wordt, verschijnen ze hier.</div>}
+          {!fout && lijst && lijst.map((v, i) => {
+            const ouder = lijst[i + 1];
+            const verlies = ouder && ouder.tekens > 200 && v.tekens < ouder.tekens * 0.7;
+            return (
+              <div key={v.key} style={{padding:"10px 18px",borderBottom:`1px solid ${T.border}`,display:"flex",alignItems:"center",gap:10,background:verlies?"#FEF2F2":"#fff"}}>
+                <div style={{flex:1,minWidth:0}}>
+                  <div style={{fontSize:13,fontWeight:600,color:T.text}}>{tijdTekst(v.tijd)}{v.reden==="voor terugzetten" && <span style={{fontWeight:400,color:T.textMuted}}> · vóór terugzetten</span>}</div>
+                  <div style={{fontSize:11,color:verlies?"#B91C1C":T.textMuted,marginTop:2}}>
+                    {v.blokken} blokken · {v.tekens.toLocaleString("nl-NL")} tekens tekst · {v.rol}{verlies ? " · ⚠ hier verdween veel tekst" : ""}
+                  </div>
+                </div>
+                {bevestig === v.key ? (
+                  <div style={{display:"flex",gap:4,flexShrink:0}}>
+                    <button disabled={bezig} onClick={()=>herstel(v.key)} style={{padding:"5px 10px",fontSize:12,background:BRAND.roze,border:"none",color:"#fff",borderRadius:4,cursor:"pointer",fontWeight:700}}>{bezig?"…":"Ja, terugzetten"}</button>
+                    <button disabled={bezig} onClick={()=>setBevestig(null)} style={{padding:"5px 10px",fontSize:12,background:"transparent",border:`1px solid ${T.borderDark}`,color:T.textMuted,borderRadius:4,cursor:"pointer"}}>Nee</button>
+                  </div>
+                ) : (
+                  <button onClick={()=>setBevestig(v.key)} style={{flexShrink:0,padding:"5px 10px",fontSize:12,background:"transparent",border:`1px solid ${BRAND.roze}`,color:BRAND.roze,borderRadius:4,cursor:"pointer",fontWeight:600}}>Terugzetten</button>
+                )}
+              </div>
+            );
+          })}
+        </div>
+        <div style={{padding:"10px 18px",borderTop:`1px solid ${T.border}`,display:"flex",justifyContent:"flex-end"}}>
+          <button onClick={onClose} style={{padding:"6px 14px",fontSize:12,background:"transparent",border:`1px solid ${T.borderDark}`,color:T.textMuted,borderRadius:6,cursor:"pointer"}}>Sluiten</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function ZoekModal({ open, onClose, onSelect }) {
   const [q, setQ] = useState("");
   const [results, setResults] = useState([]);
@@ -1298,6 +1378,8 @@ export default function App() {
   const [showUitzendingModal, setShowUitzendingModal] = useState(true);
   const [rundown, setRundown] = useState([]);
   const [role, setRole] = useState("Eindredactie");
+  const [geschOpen, setGeschOpen] = useState(false);
+  const laatsteGeschRef = useRef(0);
   const [tab, setTab] = useState("uur_1");
   const [now, setNow] = useState(new Date());
   const [simTime, setSimTime] = useState("12:00");
@@ -1427,6 +1509,9 @@ export default function App() {
   useEffect(() => {
     if (!actieveUitzending) return;
     if (lastSyncedRef.current === null) return; // nog niet geladen
+    // Verouderde waarde: het scherm is intussen al bijgewerkt (bijv. data uit Firebase kwam net binnen).
+    // Nooit een oude stand (zoals de lege template bij openen) over de database heen schrijven.
+    if (debouncedRundown !== currentRundownRef.current) return;
 
     const currentKey = toSyncKey(debouncedRundown);
     if (currentKey === lastSyncedRef.current) return; // niets veranderd
@@ -1476,6 +1561,11 @@ export default function App() {
     setSyncStatus("opslaan");
     lastSyncedRef.current = currentKey; // direct gezet — voorkomt race met onValue-echo van je eigen save
 
+    if (Date.now() - laatsteGeschRef.current > GESCH_INTERVAL_MS / 2) {
+      laatsteGeschRef.current = Date.now();
+      maakSnapshot(debouncedRundown, "auto");
+    }
+
     update(dbRef(db), paths)
       .then(() => setSyncStatus("live"))
       .catch(() => setSyncStatus("fout")); // lastSyncedRef blijft staan → volgende wijziging probeert opnieuw
@@ -1508,6 +1598,8 @@ export default function App() {
   }
 
   function handleSelectUitzending(u) {
+    // Zelfde draaiboek opnieuw gekozen: alleen het venster sluiten. Anders stopt het live opslaan ongemerkt.
+    if (actieveUitzending && String(actieveUitzending.id) === String(u.id)) { setShowUitzendingModal(false); return; }
     if (listenerRef.current) { listenerRef.current(); listenerRef.current = null; }
     lastSyncedRef.current = null;
     recentlyEdited.current.clear();
@@ -1584,6 +1676,52 @@ export default function App() {
       setUitzendingen(prev => prev.map(u => u.id === id ? { ...u, gearchiveerd: oud } : u));
       window.alert("Archiveren is niet gelukt. Er is niets veranderd. Probeer het later opnieuw.");
     });
+  }
+
+  // ─── Geschiedenis: volledige kopie bewaren en terugzetten ──
+  async function maakSnapshot(rd, reden) {
+    if (!actieveUitzending || !rd || rd.length === 0) return;
+    const uid = actieveUitzending.id;
+    const ts = Date.now();
+    const items = {};
+    rd.forEach(i => { items[String(i.id)] = itemToFb(i); });
+    const tekens = rd.reduce((n, i) => n + Object.entries(i.extra || {}).reduce((m, [k, v]) => m + (typeof v === "string" && k !== "_naam" ? v.length : 0), 0), 0);
+    try {
+      const vooraf = await get(dbRef(db, `geschiedenisIndex/${uid}`));
+      const bestaand = vooraf.exists() ? Object.keys(vooraf.val()).sort() : [];
+      const nieuwste = Number(bestaand[bestaand.length - 1] || 0);
+      if (reden === "auto" && ts - nieuwste < GESCH_INTERVAL_MS) return; // een ander scherm bewaarde net al een kopie
+      await update(dbRef(db), {
+        [`geschiedenis/${uid}/${ts}`]: { items, order: rd.map(i => i.id) },
+        [`geschiedenisIndex/${uid}/${ts}`]: { tijd: ts, rol: role, blokken: rd.length, tekens, reden },
+      });
+      const keys = [...bestaand, String(ts)];
+      if (keys.length > GESCH_MAX) {
+        const weg = {};
+        keys.slice(0, keys.length - GESCH_MAX).forEach(k => {
+          weg[`geschiedenis/${uid}/${k}`] = null;
+          weg[`geschiedenisIndex/${uid}/${k}`] = null;
+        });
+        await update(dbRef(db), weg);
+      }
+    } catch (e) { /* geschiedenis is een vangnet; mislukken mag het werk niet storen */ }
+  }
+
+  async function herstelSnapshot(key) {
+    if (!actieveUitzending) return false;
+    try {
+      const snap = await get(dbRef(db, `geschiedenis/${actieveUitzending.id}/${key}`));
+      if (!snap.exists()) { window.alert("Deze versie is niet meer beschikbaar."); return false; }
+      await maakSnapshot(currentRundownRef.current, "voor terugzetten");
+      const hersteld = applyFirebaseData([], snap.val(), startTijd, new Map());
+      const nu = Date.now();
+      hersteld.forEach(i => recentlyEdited.current.set(String(i.id), nu));
+      setRundown(hersteld); // de gewone opslag schrijft de verschillen weg, inclusief verwijderde blokken
+      return true;
+    } catch (e) {
+      window.alert("Terugzetten is niet gelukt. Er is niets veranderd.");
+      return false;
+    }
   }
 
   function handleVoegUurToe() {
@@ -1835,6 +1973,8 @@ export default function App() {
           </div>
           {role==="Eindredactie" && actieveUitzending && (
             <div style={{padding:"10px 12px",borderTop:`1px solid ${T.border}`,marginTop:4,display:"flex",flexDirection:"column",gap:4}}>
+              <div style={{fontSize:9,letterSpacing:2,color:T.textLight,marginBottom:4,fontWeight:600,textTransform:"uppercase"}}>Veiligheid</div>
+              <button onClick={()=>setGeschOpen(true)} style={{padding:"5px 8px",fontSize:11,background:"transparent",border:`1px solid ${T.borderDark}`,color:T.text,borderRadius:4,cursor:"pointer",fontWeight:600,textAlign:"left",marginBottom:8}}>🕘 Geschiedenis</button>
               <div style={{fontSize:9,letterSpacing:2,color:T.textLight,marginBottom:4,fontWeight:600,textTransform:"uppercase"}}>Uren</div>
               <button onClick={handleVoegUurToe} style={{padding:"5px 8px",fontSize:11,background:`${BRAND.roze}10`,border:`1px solid ${BRAND.roze}44`,color:BRAND.roze,borderRadius:4,cursor:"pointer",fontWeight:600,textAlign:"left"}}>+ Uur toevoegen</button>
               {aantalUren > 1 && (bevestigUurVerwijder ? (
@@ -1940,6 +2080,7 @@ export default function App() {
         onClose={uitzendingen.length>0?()=>setShowUitzendingModal(false):null}
         onDelete={handleDeleteUitzending} onCopy={handleCopyUitzending}
         onRename={handleRenameUitzending} onArchiveer={handleArchiveerUitzending} laadFout={uitzendingLoadFout} onHerlaad={laadUitzendingen}/>
+      <GeschiedenisModal open={geschOpen} uitzId={actieveUitzending?.id} onClose={()=>setGeschOpen(false)} onHerstel={herstelSnapshot}/>
       <ZoekModal open={zoekOpen} onClose={()=>setZoekOpen(false)} onSelect={handleTrackSelect}/>
 
       {herstelbaarItem && (
