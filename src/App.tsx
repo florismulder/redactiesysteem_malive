@@ -1291,7 +1291,7 @@ function ToevoegenKnop({ uur, onAdd }) {
 // ════════════════════════════════════════════════════════════
 //  TimelinePanel
 // ════════════════════════════════════════════════════════════
-function TimelinePanel({ items, uur, onReorder, onDeleteVraag, onDeleteBevestig, onDeleteAnnuleer, verwijderBevestigId, onAdd, onScrollTo, activeId, bewerkId }) {
+function TimelinePanel({ items, uur, onReorder, onDeleteVraag, onDeleteBevestig, onDeleteAnnuleer, verwijderBevestigId, onAdd, onScrollTo, activeId }) {
   const [dragIdx, setDragIdx] = useState(null);
   const [dragOver, setDragOver] = useState(null);
   const [showAdd, setShowAdd] = useState(false);
@@ -1329,8 +1329,7 @@ function TimelinePanel({ items, uur, onReorder, onDeleteVraag, onDeleteBevestig,
       <div style={{flex:1,overflowY:"auto",padding:"8px 10px"}}>
         {uurItems.map((item, idx) => {
           const tc = typeConfig[item.type] || typeConfig.tekst;
-          const isActive = item.id === activeId;
-          const isBewerk = bewerkId != null && String(item.id) === String(bewerkId);
+          const isActive = activeId != null && String(item.id) === String(activeId); // blok waar je in werkt
           return (
             <div key={item.id} draggable
               onClick={()=>onScrollTo&&onScrollTo(item.id)}
@@ -1344,9 +1343,9 @@ function TimelinePanel({ items, uur, onReorder, onDeleteVraag, onDeleteBevestig,
               style={{marginBottom:5,borderRadius:6,padding:"9px 14px",
                 background:isActive?tc.color:`${tc.color}22`,border:`1px solid ${tc.color}55`,
                 cursor:"pointer",opacity:dragIdx===idx?0.4:1,
-                outline:dragOver===idx&&dragIdx!==idx?`2px dashed ${tc.color}`:isBewerk?"2px solid #FF00E7":"none",outlineOffset:isBewerk?1:0,transition:"opacity 0.15s"}}>
+                outline:dragOver===idx&&dragIdx!==idx?`2px dashed ${tc.color}`:"none",transition:"opacity 0.15s"}}>
               <div style={{display:"flex",alignItems:"center",gap:4}}>
-                <span style={{fontSize:12,flex:1,fontWeight:isBewerk?800:600,color:isActive?"#fff":tc.color,
+                <span style={{fontSize:12,flex:1,fontWeight:600,color:isActive?"#fff":tc.color,
                     overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>
                   {tc.icon} {item.what}
                 </span>
@@ -2159,7 +2158,7 @@ export default function App() {
                 const open = blokOpen(item);
                 return (
                 <div key={item.id} ref={el=>itemRefs.current[item.id]=el}
-                  style={{scrollMarginTop:12,outline:(highlightId===item.id||bewerkId===String(item.id))?"2px solid #FF00E7":"none",outlineOffset:2,borderRadius:6,transition:"outline 0.3s"}}>
+                  style={{scrollMarginTop:12,outline:highlightId===item.id?"2px solid #FF00E7":"none",outlineOffset:2,borderRadius:6,transition:"outline 0.3s"}}>
                   {open ? (<>
                     <ItemCard item={item} role={role}
                       slot={slotStatus(item.id)} onSlotPak={slotPak} onSlotLos={slotLos} onSlotBezig={slotBezig}
@@ -2170,10 +2169,10 @@ export default function App() {
                       onDeleteBevestig={()=>handleDelete(verwijderBevestigId)}
                       onDeleteAnnuleer={handleDeleteAnnuleer}
                       verwijderBevestig={verwijderBevestigId===item.id}
-                      isActive={liveId===item.id}
-                      isPast={timeToSec(item.timeBerekend||item.time)<curSec}/>
+                      isActive={bewerkId===String(item.id)}
+                      isPast={false}/>
                   </>) : (
-                    <BlokRegel item={item} isPast={timeToSec(item.timeBerekend||item.time)<curSec}
+                    <BlokRegel item={item} isPast={false}
                       onOpen={()=>setHandmatigOpen(p=>({...p,[item.id]:true}))}/>
                   )}
                 </div>
@@ -2184,7 +2183,7 @@ export default function App() {
             {actieveUitzending && tab==="redactie" && <RedactieTab uitzendingId={actieveUitzending.id} setSyncStatus={setSyncStatus}/>}
           </div>
           {actieveUitzending && isUurTab && role==="Eindredactie" && showRightSidebar && (
-            <TimelinePanel items={rundown} uur={tabUur} activeId={liveId} bewerkId={bewerkId} onReorder={handleReorder}
+            <TimelinePanel items={rundown} uur={tabUur} activeId={bewerkId} onReorder={handleReorder}
               onDeleteVraag={handleDeleteVraag} onDeleteBevestig={handleDelete} onDeleteAnnuleer={handleDeleteAnnuleer}
               verwijderBevestigId={verwijderBevestigId} onAdd={(uur,type)=>handleAddItem(uur,type,"einde")} onScrollTo={scrollToItem}/>
           )}
