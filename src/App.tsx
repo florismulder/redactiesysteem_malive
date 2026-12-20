@@ -1138,7 +1138,7 @@ function ItemCard({ item, role, onUpdate, onDuurChange, onZoek, onDeleteVraag, o
           setTimeout(()=>{ if (!document.hasFocus()) return; if (!wrap.contains(document.activeElement)) onSlotLos&&onSlotLos(item.id); }, 0);
         }}
         onInputCapture={()=>{ if (!readOnly) onSlotBezig&&onSlotBezig(item.id); }}
-        style={{flex:1,background:tc.bg,borderRadius:"0 6px 6px 0",padding:"10px 14px",
+        style={{flex:1,background:slot==="anders"?`linear-gradient(${tc.color}1F, ${tc.color}1F), ${tc.bg}`:tc.bg,borderRadius:"0 6px 6px 0",padding:"10px 14px",
         border:`1px solid ${tc.color}33`,borderLeft:"none",marginTop:4,marginBottom:4,
         boxShadow:"0 1px 4px rgba(0,0,0,0.06)"}}>
         <div onClick={onInklap} title={onInklap?"Klik om in te klappen":undefined}
@@ -1291,7 +1291,7 @@ function ToevoegenKnop({ uur, onAdd }) {
 // ════════════════════════════════════════════════════════════
 //  TimelinePanel
 // ════════════════════════════════════════════════════════════
-function TimelinePanel({ items, uur, onReorder, onDeleteVraag, onDeleteBevestig, onDeleteAnnuleer, verwijderBevestigId, onAdd, onScrollTo, activeId }) {
+function TimelinePanel({ items, uur, onReorder, onDeleteVraag, onDeleteBevestig, onDeleteAnnuleer, verwijderBevestigId, onAdd, onScrollTo, activeId, vergrendeld }) {
   const [dragIdx, setDragIdx] = useState(null);
   const [dragOver, setDragOver] = useState(null);
   const [showAdd, setShowAdd] = useState(false);
@@ -1330,6 +1330,7 @@ function TimelinePanel({ items, uur, onReorder, onDeleteVraag, onDeleteBevestig,
         {uurItems.map((item, idx) => {
           const tc = typeConfig[item.type] || typeConfig.tekst;
           const isActive = activeId != null && String(item.id) === String(activeId); // blok waar je in werkt
+          const isSlot = !isActive && !!(vergrendeld && vergrendeld.has(String(item.id))); // een collega werkt erin
           return (
             <div key={item.id} draggable
               onClick={()=>onScrollTo&&onScrollTo(item.id)}
@@ -1341,13 +1342,13 @@ function TimelinePanel({ items, uur, onReorder, onDeleteVraag, onDeleteBevestig,
               }}
               title="Klik om naar dit blok te scrollen"
               style={{marginBottom:5,borderRadius:6,padding:"9px 14px",
-                background:isActive?tc.color:`${tc.color}22`,border:`1px solid ${tc.color}55`,
+                background:isActive?tc.color:isSlot?`${tc.color}66`:`${tc.color}22`,border:`1px solid ${isSlot?tc.color:`${tc.color}55`}`,
                 cursor:"pointer",opacity:dragIdx===idx?0.4:1,
                 outline:dragOver===idx&&dragIdx!==idx?`2px dashed ${tc.color}`:"none",transition:"opacity 0.15s"}}>
               <div style={{display:"flex",alignItems:"center",gap:4}}>
                 <span style={{fontSize:12,flex:1,fontWeight:600,color:isActive?"#fff":tc.color,
                     overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>
-                  {tc.icon} {item.what}
+                  {isSlot?"🔒 ":""}{tc.icon} {item.what}
                 </span>
                 <div style={{display:"flex",gap:1,flexShrink:0}} onClick={e=>e.stopPropagation()}>
                   <button onClick={()=>moveItem(idx,Math.max(0,idx-1))} style={{background:"transparent",border:"none",cursor:"pointer",fontSize:12,padding:"0 3px",color:isActive?"#fff":T.textMuted,lineHeight:1}}>▲</button>
@@ -2183,7 +2184,7 @@ export default function App() {
             {actieveUitzending && tab==="redactie" && <RedactieTab uitzendingId={actieveUitzending.id} setSyncStatus={setSyncStatus}/>}
           </div>
           {actieveUitzending && isUurTab && role==="Eindredactie" && showRightSidebar && (
-            <TimelinePanel items={rundown} uur={tabUur} activeId={bewerkId} onReorder={handleReorder}
+            <TimelinePanel items={rundown} uur={tabUur} activeId={bewerkId} vergrendeld={new Set(Object.keys(sloten).filter(id => slotVanAnder(id)))} onReorder={handleReorder}
               onDeleteVraag={handleDeleteVraag} onDeleteBevestig={handleDelete} onDeleteAnnuleer={handleDeleteAnnuleer}
               verwijderBevestigId={verwijderBevestigId} onAdd={(uur,type)=>handleAddItem(uur,type,"einde")} onScrollTo={scrollToItem}/>
           )}
