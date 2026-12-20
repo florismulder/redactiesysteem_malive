@@ -1468,7 +1468,8 @@ export default function App() {
     const unsub = onValue(runRef, (snap) => {
       const fbData = snap.exists() ? snap.val() : null;
       const wasFirst = isFirst;
-      const baseVoorMerge = isFirst ? baseBerekend : currentRundownRef.current;
+      // Bij een "Leeg"-draaiboek is de template nooit de basis, ook niet bij het eerste laden
+      const baseVoorMerge = isFirst ? (fbData && fbData._leeg ? [] : baseBerekend) : currentRundownRef.current;
       isFirst = false;
 
       if (!fbData) {
@@ -1481,8 +1482,10 @@ export default function App() {
         return;
       }
 
-      // Lege rundown: gebruiker koos "Leeg beginnen"
-      if (fbData._leeg) {
+      // Lege rundown: gebruiker koos "Leeg beginnen". Alleen leeg tonen zolang er nog geen eigen blokken zijn;
+      // anders gewoon samenvoegen (de _leeg-vlag blijft in Firebase staan, maar zegt dan niets meer).
+      const heeftBlokken = fbData.items && Object.values(fbData.items).some(v => v && !v._deleted);
+      if (fbData._leeg && !heeftBlokken) {
         lastSyncedRef.current = toSyncKey([]);
         setRundown([]);
         setSyncStatus("live");
