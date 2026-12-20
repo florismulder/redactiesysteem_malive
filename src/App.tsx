@@ -1089,12 +1089,18 @@ const whoVis = {
   Muziekredactie:["Muziekredactie","Eindredactie"],
 };
 
-function ItemCard({ item, role, onUpdate, onDuurChange, onZoek, onDeleteVraag, onDeleteBevestig, onDeleteAnnuleer, verwijderBevestig, onRename, isActive, isPast, onInklap }) {
+// ─── Blokslot: één bewerker per blok tegelijk ──────────────
+const SESSIE_ID = Math.random().toString(36).slice(2) + Date.now().toString(36); // uniek per tabblad
+const SLOT_MS = 60000;        // slot vervalt een minuut na de laatste toetsaanslag
+const SLOT_VERNIEUW_MS = 10000; // tijdens typen hooguit elke 10 seconden het slot verversen
+
+function ItemCard({ item, role, onUpdate, onDuurChange, onZoek, onDeleteVraag, onDeleteBevestig, onDeleteAnnuleer, verwijderBevestig, onRename, isActive, isPast, onInklap, slot = "vrij", onSlotPak, onSlotLos, onSlotBezig }) {
   const tc = typeConfig[item.type]||typeConfig.tekst;
   if (whoVis[role]&&!item.who.some(w=>(whoVis[role]).includes(w))) return null;
-  const readOnly = false;
+  // Slot: "anders" = een collega bewerkt dit blok; "mijnVerlopen" = eigen slot verlopen na een minuut niets doen
+  const readOnly = slot === "anders" || slot === "mijnVerlopen";
   const canEdit = role==="Eindredactie" || role==="Host" || item.who.includes(role);
-  const kanHernoemen = role==="Eindredactie" && item.type !== "muziek";
+  const kanHernoemen = role==="Eindredactie" && item.type !== "muziek" && !readOnly;
   const dimmed = isPast&&!isActive;
   const upd = (k,v)=>onUpdate(item.id,{...item.extra,[k]:v});
   const tidAfwijkt = item.timeBerekend && item.timeBerekend!==item.time;
@@ -1156,7 +1162,22 @@ function ItemCard({ item, role, onUpdate, onDuurChange, onZoek, onDeleteVraag, o
           {onInklap && <span style={{flexShrink:0,fontSize:12,color:tc.color,marginLeft:4}}>▲</span>}
         </div>
 
-        {canEdit&&<>
+        {canEdit && slot === "anders" && (
+          <div style={{fontSize:12,fontWeight:600,color:"#92400E",background:"#FEF3C7",border:"1px solid #FCD34D",borderRadius:4,padding:"6px 10px",marginBottom:8}}>
+            🔒 Een collega is dit blok aan het bewerken.
+          </div>
+        )}
+        {canEdit && slot === "mijnVerlopen" && (
+          <button onClick={()=>onSlotPak&&onSlotPak(item.id)}
+            style={{display:"block",width:"100%",textAlign:"left",fontSize:12,fontWeight:600,color:"#1E40AF",background:"#DBEAFE",border:"1px solid #93C5FD",borderRadius:4,padding:"6px 10px",marginBottom:8,cursor:"pointer"}}>
+            ⏸ Je was een minuut niet actief. Klik hier om verder te bewerken.
+          </button>
+        )}
+        {canEdit&&<div
+          onFocusCapture={e=>{ if (readOnly) { e.target.blur && e.target.blur(); return; } onSlotPak&&onSlotPak(item.id); }}
+          onBlurCapture={e=>{ const wrap=e.currentTarget; const naar=e.relatedTarget; if (!naar || !wrap.contains(naar)) onSlotLos&&onSlotLos(item.id); }}
+          onInputCapture={()=>{ if (!readOnly) onSlotBezig&&onSlotBezig(item.id); }}
+          style={readOnly?{pointerEvents:"none",opacity:0.75}:undefined}>
           {item.type==="muziek"&&<>
             <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:8}}>
               <EF label="Artiest" value={item.extra.artiest} onChange={v=>upd("artiest",v)} placeholder="Artiestnaam" disabled={readOnly}/>
@@ -1213,7 +1234,7 @@ function ItemCard({ item, role, onUpdate, onDuurChange, onZoek, onDeleteVraag, o
             <EF label="Tekst / notitie" value={item.extra.tekst} onChange={v=>upd("tekst",v)} multiline placeholder="Notitie…" disabled={readOnly}/>
             <DuurInvoer item={item} onChange={onDuurChange} showZoek={false}/>
           </>}
-        </>}
+        </div>}
       </div>
     </div>
   );
@@ -1382,6 +1403,11 @@ export default function App() {
   const laatsteGeschRef = useRef(0);
   const [tab, setTab] = useState("uur_1");
   const [now, setNow] = useState(new Date());
+  const [sloten, setSloten] = useState({});
+  const slotenRef = useRef({});
+  const mijnSlotRef = useRef(null);
+  const [mijnVerlopenId, setMijnVerlopenId] = useState(null);
+  const serverOffsetRef = useRef(0);
   const [simTime, setSimTime] = useState("12:00");
   const [useSim, setUseSim] = useState(true);
   const [zoekOpen, setZoekOpen] = useState(false);
@@ -1417,6 +1443,78 @@ export default function App() {
   // Houd currentRundownRef in sync met state
   useEffect(() => { currentRundownRef.current = rundown; }, [rundown]);
   useEffect(() => { const t = setInterval(() => setNow(new Date()), 1000); return () => clearInterval(t); }, []);
+
+  // ─── Blokslot ───────────────────────────────────────────────
+  // Servertijd gebruiken, zodat een verkeerd ingestelde laptopklok het slot niet verstoort
+  useEffect(() => {
+    const unsub = onValue(dbRef(db, ".info/serverTimeOffset"), snap => { serverOffsetRef.current = snap.val() || 0; });
+    return () => unsub();
+  }, []);
+  const serverNu = () => Date.now() + serverOffsetRef.current;
+
+  useEffect(() => {
+    setSloten({}); slotenRef.current = {}; mijnSlotRef.current = null; setMijnVerlopenId(null);
+    if (!actieveUitzending) return;
+    const uid = actieveUitzending.id;
+    const unsub = onValue(dbRef(db, `bezig/${uid}`),
+      snap => { const v = snap.val() || {}; slotenRef.current = v; setSloten(v); },
+      () => {});
+    const losBijSluiten = () => { const m = mijnSlotRef.current; if (m) remove(dbRef(db, `bezig/${uid}/${m}`)); };
+    window.addEventListener("beforeunload", losBijSluiten);
+    return () => { losBijSluiten(); window.removeEventListener("beforeunload", losBijSluiten); unsub(); };
+  }, [actieveUitzending?.id]);
+
+  function slotVanAnder(itemId) {
+    const s = slotenRef.current[String(itemId)];
+    return !!(s && s.sessie !== SESSIE_ID && serverNu() - (s.tijd || 0) < SLOT_MS);
+  }
+
+  function slotPak(itemId) {
+    if (!actieveUitzending || slotVanAnder(itemId)) return;
+    const uid = actieveUitzending.id;
+    const vorige = mijnSlotRef.current;
+    if (vorige && String(vorige) !== String(itemId)) remove(dbRef(db, `bezig/${uid}/${vorige}`)).catch(()=>{});
+    mijnSlotRef.current = String(itemId);
+    setMijnVerlopenId(null);
+    const eigen = slotenRef.current[String(itemId)];
+    if (eigen && eigen.sessie === SESSIE_ID && serverNu() - (eigen.tijd || 0) < SLOT_VERNIEUW_MS) return;
+    set(dbRef(db, `bezig/${uid}/${itemId}`), { sessie: SESSIE_ID, tijd: { ".sv": "timestamp" } }).catch(()=>{});
+  }
+
+  function slotBezig(itemId) {
+    if (!actieveUitzending) return;
+    if (String(mijnSlotRef.current) !== String(itemId)) { slotPak(itemId); return; }
+    const eigen = slotenRef.current[String(itemId)];
+    if (!eigen || eigen.sessie !== SESSIE_ID || serverNu() - (eigen.tijd || 0) > SLOT_VERNIEUW_MS)
+      set(dbRef(db, `bezig/${actieveUitzending.id}/${itemId}`), { sessie: SESSIE_ID, tijd: { ".sv": "timestamp" } }).catch(()=>{});
+  }
+
+  function slotLos(itemId) {
+    if (!actieveUitzending || String(mijnSlotRef.current) !== String(itemId)) return;
+    mijnSlotRef.current = null;
+    const eigen = slotenRef.current[String(itemId)];
+    if (eigen && eigen.sessie === SESSIE_ID) remove(dbRef(db, `bezig/${actieveUitzending.id}/${itemId}`)).catch(()=>{});
+  }
+
+  // Eigen slot laten vervallen na een minuut zonder typen
+  useEffect(() => {
+    const m = mijnSlotRef.current;
+    if (!m || !actieveUitzending) return;
+    const eigen = slotenRef.current[m];
+    if (eigen && eigen.sessie === SESSIE_ID && typeof eigen.tijd === "number" && serverNu() - eigen.tijd > SLOT_MS) {
+      mijnSlotRef.current = null;
+      setMijnVerlopenId(m);
+      remove(dbRef(db, `bezig/${actieveUitzending.id}/${m}`)).catch(()=>{});
+      if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+    }
+  }, [now]);
+
+  function slotStatus(itemId) {
+    const id = String(itemId);
+    if (slotVanAnder(id)) return "anders";
+    if (String(mijnVerlopenId) === id) return "mijnVerlopen";
+    return "vrij";
+  }
 
   // ─── Uitzendingen laden ───────────────────────────────────
   function laadUitzendingen() {
@@ -2047,6 +2145,7 @@ export default function App() {
                   style={{scrollMarginTop:12,outline:highlightId===item.id?"2px solid #FF00E7":"none",outlineOffset:2,borderRadius:6,transition:"outline 0.3s"}}>
                   {open ? (<>
                     <ItemCard item={item} role={role}
+                      slot={slotStatus(item.id)} onSlotPak={slotPak} onSlotLos={slotLos} onSlotBezig={slotBezig}
                       onInklap={()=>setHandmatigOpen(p=>({...p,[item.id]:false}))}
                       onUpdate={handleUpdate} onDuurChange={handleDuurChange} onRename={handleRename}
                       onZoek={id=>{setZoekId(id);setZoekOpen(true);}}
