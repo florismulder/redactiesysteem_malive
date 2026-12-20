@@ -1089,12 +1089,23 @@ const whoVis = {
   Muziekredactie:["Muziekredactie","Eindredactie"],
 };
 
-function ItemCard({ item, role, onUpdate, onDuurChange, onZoek, onDeleteVraag, onDeleteBevestig, onDeleteAnnuleer, verwijderBevestig, onRename, isActive, isPast, onInklap }) {
+// ─── Blokslot: één bewerker per blok tegelijk ──────────────
+function isBewerkVeld(el) {
+  if (!el || !el.closest) return false;
+  if (el.closest("[data-geen-slot]")) return false;
+  return !!el.closest("input, textarea, select, button");
+}
+const SESSIE_ID = Math.random().toString(36).slice(2) + Date.now().toString(36); // uniek per tabblad
+const SLOT_MS = 60000;        // slot vervalt een minuut na de laatste toetsaanslag
+const SLOT_VERNIEUW_MS = 10000; // tijdens typen hooguit elke 10 seconden het slot verversen
+
+function ItemCard({ item, role, onUpdate, onDuurChange, onZoek, onDeleteVraag, onDeleteBevestig, onDeleteAnnuleer, verwijderBevestig, onRename, isActive, isPast, onInklap, slot = "vrij", onSlotPak, onSlotLos, onSlotBezig }) {
   const tc = typeConfig[item.type]||typeConfig.tekst;
   if (whoVis[role]&&!item.who.some(w=>(whoVis[role]).includes(w))) return null;
-  const readOnly = false;
+  // Slot: "anders" = een collega bewerkt dit blok; "mijnVerlopen" = eigen slot verlopen na een minuut niets doen
+  const readOnly = slot === "anders" || slot === "mijnVerlopen";
   const canEdit = role==="Eindredactie" || role==="Host" || item.who.includes(role);
-  const kanHernoemen = role==="Eindredactie" && item.type !== "muziek";
+  const kanHernoemen = role==="Eindredactie" && item.type !== "muziek" && !readOnly;
   const dimmed = isPast&&!isActive;
   const upd = (k,v)=>onUpdate(item.id,{...item.extra,[k]:v});
   const tidAfwijkt = item.timeBerekend && item.timeBerekend!==item.time;
@@ -1116,7 +1127,18 @@ function ItemCard({ item, role, onUpdate, onDuurChange, onZoek, onDeleteVraag, o
 
       <div style={{width:3,flexShrink:0,background:tc.color,borderRadius:"2px 0 0 2px",alignSelf:"stretch",marginTop:4,marginBottom:4}}/>
 
-      <div style={{flex:1,background:tc.bg,borderRadius:"0 6px 6px 0",padding:"10px 14px",
+      <div
+        // Slot geldt voor het hele blok: titel, velden en tijd
+        onFocusCapture={e=>{ if (!isBewerkVeld(e.target)) return; if (readOnly) { e.target.blur && e.target.blur(); return; } onSlotPak&&onSlotPak(item.id); }}
+        onPointerDownCapture={e=>{ if (!readOnly && isBewerkVeld(e.target)) onSlotPak&&onSlotPak(item.id); }}
+        onBlurCapture={e=>{
+          // Pas na de focuswissel kijken waar de focus heen ging. Wisselen naar een ander tabblad of
+          // programma (venster verliest focus) telt niet als "blok verlaten"; dan vervalt het slot pas na een minuut.
+          const wrap=e.currentTarget;
+          setTimeout(()=>{ if (!document.hasFocus()) return; if (!wrap.contains(document.activeElement)) onSlotLos&&onSlotLos(item.id); }, 0);
+        }}
+        onInputCapture={()=>{ if (!readOnly) onSlotBezig&&onSlotBezig(item.id); }}
+        style={{flex:1,background:slot==="anders"?`linear-gradient(${tc.color}1F, ${tc.color}1F), ${tc.bg}`:tc.bg,borderRadius:"0 6px 6px 0",padding:"10px 14px",
         border:`1px solid ${tc.color}33`,borderLeft:"none",marginTop:4,marginBottom:4,
         boxShadow:"0 1px 4px rgba(0,0,0,0.06)"}}>
         <div onClick={onInklap} title={onInklap?"Klik om in te klappen":undefined}
@@ -1134,7 +1156,7 @@ function ItemCard({ item, role, onUpdate, onDuurChange, onZoek, onDeleteVraag, o
               <span style={{fontSize:13,color:"#0D0F12",fontWeight:600}}>{displayNaam}</span>
             )
           )}
-          <div onClick={e=>e.stopPropagation()} style={{marginLeft:"auto",display:"flex",gap:4,flexWrap:"wrap",justifyContent:"flex-end",cursor:"default"}}>
+          <div data-geen-slot onClick={e=>e.stopPropagation()} style={{marginLeft:"auto",display:"flex",gap:4,flexWrap:"wrap",justifyContent:"flex-end",cursor:"default"}}>
             {item.who.map(w=>(
               <span key={w} style={{fontSize:10,padding:"2px 7px",borderRadius:10,
                 background:`${roleColors[w]||"#6B7280"}18`,color:roleColors[w]||T.textMuted,
@@ -1156,7 +1178,18 @@ function ItemCard({ item, role, onUpdate, onDuurChange, onZoek, onDeleteVraag, o
           {onInklap && <span style={{flexShrink:0,fontSize:12,color:tc.color,marginLeft:4}}>▲</span>}
         </div>
 
-        {canEdit&&<>
+        {canEdit && slot === "anders" && (
+          <div style={{fontSize:12,fontWeight:600,color:"#92400E",background:"#FEF3C7",border:"1px solid #FCD34D",borderRadius:4,padding:"6px 10px",marginBottom:8}}>
+            🔒 Een collega is dit blok aan het bewerken.
+          </div>
+        )}
+        {canEdit && slot === "mijnVerlopen" && (
+          <button data-geen-slot onClick={()=>onSlotPak&&onSlotPak(item.id)}
+            style={{display:"block",width:"100%",textAlign:"left",fontSize:12,fontWeight:600,color:"#1E40AF",background:"#DBEAFE",border:"1px solid #93C5FD",borderRadius:4,padding:"6px 10px",marginBottom:8,cursor:"pointer"}}>
+            ⏸ Je was een minuut niet actief. Klik hier om verder te bewerken.
+          </button>
+        )}
+        {canEdit&&<div style={readOnly?{pointerEvents:"none",opacity:0.75}:undefined}>
           {item.type==="muziek"&&<>
             <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:8}}>
               <EF label="Artiest" value={item.extra.artiest} onChange={v=>upd("artiest",v)} placeholder="Artiestnaam" disabled={readOnly}/>
@@ -1213,7 +1246,7 @@ function ItemCard({ item, role, onUpdate, onDuurChange, onZoek, onDeleteVraag, o
             <EF label="Tekst / notitie" value={item.extra.tekst} onChange={v=>upd("tekst",v)} multiline placeholder="Notitie…" disabled={readOnly}/>
             <DuurInvoer item={item} onChange={onDuurChange} showZoek={false}/>
           </>}
-        </>}
+        </div>}
       </div>
     </div>
   );
@@ -1258,7 +1291,7 @@ function ToevoegenKnop({ uur, onAdd }) {
 // ════════════════════════════════════════════════════════════
 //  TimelinePanel
 // ════════════════════════════════════════════════════════════
-function TimelinePanel({ items, uur, onReorder, onDeleteVraag, onDeleteBevestig, onDeleteAnnuleer, verwijderBevestigId, onAdd, onScrollTo, activeId }) {
+function TimelinePanel({ items, uur, onReorder, onDeleteVraag, onDeleteBevestig, onDeleteAnnuleer, verwijderBevestigId, onAdd, onScrollTo, activeId, vergrendeld }) {
   const [dragIdx, setDragIdx] = useState(null);
   const [dragOver, setDragOver] = useState(null);
   const [showAdd, setShowAdd] = useState(false);
@@ -1296,7 +1329,8 @@ function TimelinePanel({ items, uur, onReorder, onDeleteVraag, onDeleteBevestig,
       <div style={{flex:1,overflowY:"auto",padding:"8px 10px"}}>
         {uurItems.map((item, idx) => {
           const tc = typeConfig[item.type] || typeConfig.tekst;
-          const isActive = item.id === activeId;
+          const isActive = activeId != null && String(item.id) === String(activeId); // blok waar je in werkt
+          const isSlot = !isActive && !!(vergrendeld && vergrendeld.has(String(item.id))); // een collega werkt erin
           return (
             <div key={item.id} draggable
               onClick={()=>onScrollTo&&onScrollTo(item.id)}
@@ -1308,13 +1342,13 @@ function TimelinePanel({ items, uur, onReorder, onDeleteVraag, onDeleteBevestig,
               }}
               title="Klik om naar dit blok te scrollen"
               style={{marginBottom:5,borderRadius:6,padding:"9px 14px",
-                background:isActive?tc.color:`${tc.color}22`,border:`1px solid ${tc.color}55`,
+                background:isActive?tc.color:isSlot?`${tc.color}66`:`${tc.color}22`,border:`1px solid ${isSlot?tc.color:`${tc.color}55`}`,
                 cursor:"pointer",opacity:dragIdx===idx?0.4:1,
                 outline:dragOver===idx&&dragIdx!==idx?`2px dashed ${tc.color}`:"none",transition:"opacity 0.15s"}}>
               <div style={{display:"flex",alignItems:"center",gap:4}}>
                 <span style={{fontSize:12,flex:1,fontWeight:600,color:isActive?"#fff":tc.color,
                     overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>
-                  {tc.icon} {item.what}
+                  {isSlot?"🔒 ":""}{tc.icon} {item.what}
                 </span>
                 <div style={{display:"flex",gap:1,flexShrink:0}} onClick={e=>e.stopPropagation()}>
                   <button onClick={()=>moveItem(idx,Math.max(0,idx-1))} style={{background:"transparent",border:"none",cursor:"pointer",fontSize:12,padding:"0 3px",color:isActive?"#fff":T.textMuted,lineHeight:1}}>▲</button>
@@ -1382,6 +1416,12 @@ export default function App() {
   const laatsteGeschRef = useRef(0);
   const [tab, setTab] = useState("uur_1");
   const [now, setNow] = useState(new Date());
+  const [sloten, setSloten] = useState({});
+  const slotenRef = useRef({});
+  const mijnSlotRef = useRef(null);
+  const [mijnVerlopenId, setMijnVerlopenId] = useState(null);
+  const [bewerkId, setBewerkId] = useState(null); // blok waar dit scherm in werkt (alleen lokaal)
+  const serverOffsetRef = useRef(0);
   const [simTime, setSimTime] = useState("12:00");
   const [useSim, setUseSim] = useState(true);
   const [zoekOpen, setZoekOpen] = useState(false);
@@ -1417,6 +1457,81 @@ export default function App() {
   // Houd currentRundownRef in sync met state
   useEffect(() => { currentRundownRef.current = rundown; }, [rundown]);
   useEffect(() => { const t = setInterval(() => setNow(new Date()), 1000); return () => clearInterval(t); }, []);
+
+  // ─── Blokslot ───────────────────────────────────────────────
+  // Servertijd gebruiken, zodat een verkeerd ingestelde laptopklok het slot niet verstoort
+  useEffect(() => {
+    const unsub = onValue(dbRef(db, ".info/serverTimeOffset"), snap => { serverOffsetRef.current = snap.val() || 0; });
+    return () => unsub();
+  }, []);
+  const serverNu = () => Date.now() + serverOffsetRef.current;
+
+  useEffect(() => {
+    setSloten({}); slotenRef.current = {}; mijnSlotRef.current = null; setMijnVerlopenId(null); setBewerkId(null);
+    if (!actieveUitzending) return;
+    const uid = actieveUitzending.id;
+    const unsub = onValue(dbRef(db, `bezig/${uid}`),
+      snap => { const v = snap.val() || {}; slotenRef.current = v; setSloten(v); },
+      () => {});
+    const losBijSluiten = () => { const m = mijnSlotRef.current; if (m) remove(dbRef(db, `bezig/${uid}/${m}`)); };
+    window.addEventListener("beforeunload", losBijSluiten);
+    return () => { losBijSluiten(); window.removeEventListener("beforeunload", losBijSluiten); unsub(); };
+  }, [actieveUitzending?.id]);
+
+  function slotVanAnder(itemId) {
+    const s = slotenRef.current[String(itemId)];
+    return !!(s && s.sessie !== SESSIE_ID && serverNu() - (s.tijd || 0) < SLOT_MS);
+  }
+
+  function slotPak(itemId) {
+    if (!actieveUitzending || slotVanAnder(itemId)) return;
+    const uid = actieveUitzending.id;
+    const vorige = mijnSlotRef.current;
+    if (vorige && String(vorige) !== String(itemId)) remove(dbRef(db, `bezig/${uid}/${vorige}`)).catch(()=>{});
+    mijnSlotRef.current = String(itemId);
+    setMijnVerlopenId(null);
+    setBewerkId(String(itemId));
+    const eigen = slotenRef.current[String(itemId)];
+    if (eigen && eigen.sessie === SESSIE_ID && serverNu() - (eigen.tijd || 0) < SLOT_VERNIEUW_MS) return;
+    set(dbRef(db, `bezig/${uid}/${itemId}`), { sessie: SESSIE_ID, tijd: { ".sv": "timestamp" } }).catch(()=>{});
+  }
+
+  function slotBezig(itemId) {
+    if (!actieveUitzending) return;
+    if (String(mijnSlotRef.current) !== String(itemId)) { slotPak(itemId); return; }
+    const eigen = slotenRef.current[String(itemId)];
+    if (!eigen || eigen.sessie !== SESSIE_ID || serverNu() - (eigen.tijd || 0) > SLOT_VERNIEUW_MS)
+      set(dbRef(db, `bezig/${actieveUitzending.id}/${itemId}`), { sessie: SESSIE_ID, tijd: { ".sv": "timestamp" } }).catch(()=>{});
+  }
+
+  function slotLos(itemId) {
+    if (!actieveUitzending || String(mijnSlotRef.current) !== String(itemId)) return;
+    mijnSlotRef.current = null;
+    setBewerkId(null);
+    const eigen = slotenRef.current[String(itemId)];
+    if (eigen && eigen.sessie === SESSIE_ID) remove(dbRef(db, `bezig/${actieveUitzending.id}/${itemId}`)).catch(()=>{});
+  }
+
+  // Eigen slot laten vervallen na een minuut zonder typen
+  useEffect(() => {
+    const m = mijnSlotRef.current;
+    if (!m || !actieveUitzending) return;
+    const eigen = slotenRef.current[m];
+    if (eigen && eigen.sessie === SESSIE_ID && typeof eigen.tijd === "number" && serverNu() - eigen.tijd > SLOT_MS) {
+      mijnSlotRef.current = null;
+      setMijnVerlopenId(m);
+      setBewerkId(null);
+      remove(dbRef(db, `bezig/${actieveUitzending.id}/${m}`)).catch(()=>{});
+      if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+    }
+  }, [now]);
+
+  function slotStatus(itemId) {
+    const id = String(itemId);
+    if (slotVanAnder(id)) return "anders";
+    if (String(mijnVerlopenId) === id) return "mijnVerlopen";
+    return "vrij";
+  }
 
   // ─── Uitzendingen laden ───────────────────────────────────
   function laadUitzendingen() {
@@ -2050,6 +2165,7 @@ export default function App() {
                   style={{scrollMarginTop:12,outline:highlightId===item.id?"2px solid #FF00E7":"none",outlineOffset:2,borderRadius:6,transition:"outline 0.3s"}}>
                   {open ? (<>
                     <ItemCard item={item} role={role}
+                      slot={slotStatus(item.id)} onSlotPak={slotPak} onSlotLos={slotLos} onSlotBezig={slotBezig}
                       onInklap={()=>setHandmatigOpen(p=>({...p,[item.id]:false}))}
                       onUpdate={handleUpdate} onDuurChange={handleDuurChange} onRename={handleRename}
                       onZoek={id=>{setZoekId(id);setZoekOpen(true);}}
@@ -2057,10 +2173,10 @@ export default function App() {
                       onDeleteBevestig={()=>handleDelete(verwijderBevestigId)}
                       onDeleteAnnuleer={handleDeleteAnnuleer}
                       verwijderBevestig={verwijderBevestigId===item.id}
-                      isActive={getActiveId(tabUur)===item.id}
-                      isPast={timeToSec(item.timeBerekend||item.time)<curSec}/>
+                      isActive={bewerkId===String(item.id)}
+                      isPast={false}/>
                   </>) : (
-                    <BlokRegel item={item} isPast={timeToSec(item.timeBerekend||item.time)<curSec}
+                    <BlokRegel item={item} isPast={false}
                       onOpen={()=>setHandmatigOpen(p=>({...p,[item.id]:true}))}/>
                   )}
                 </div>
@@ -2071,7 +2187,7 @@ export default function App() {
             {actieveUitzending && tab==="redactie" && <RedactieTab uitzendingId={actieveUitzending.id} setSyncStatus={setSyncStatus}/>}
           </div>
           {actieveUitzending && isUurTab && role==="Eindredactie" && showRightSidebar && (
-            <TimelinePanel items={rundown} uur={tabUur} activeId={getActiveId(tabUur)} onReorder={handleReorder}
+            <TimelinePanel items={rundown} uur={tabUur} activeId={bewerkId} vergrendeld={new Set(Object.keys(sloten).filter(id => slotVanAnder(id)))} onReorder={handleReorder}
               onDeleteVraag={handleDeleteVraag} onDeleteBevestig={handleDelete} onDeleteAnnuleer={handleDeleteAnnuleer}
               verwijderBevestigId={verwijderBevestigId} onAdd={(uur,type)=>handleAddItem(uur,type,"einde")} onScrollTo={scrollToItem}/>
           )}
