@@ -1175,7 +1175,12 @@ function ItemCard({ item, role, onUpdate, onDuurChange, onZoek, onDeleteVraag, o
         )}
         {canEdit&&<div
           onFocusCapture={e=>{ if (readOnly) { e.target.blur && e.target.blur(); return; } onSlotPak&&onSlotPak(item.id); }}
-          onBlurCapture={e=>{ const wrap=e.currentTarget; const naar=e.relatedTarget; if (!naar || !wrap.contains(naar)) onSlotLos&&onSlotLos(item.id); }}
+          onBlurCapture={e=>{
+            // Pas na de focuswissel kijken waar de focus heen ging. Wisselen naar een ander tabblad of
+            // programma (venster verliest focus) telt niet als "blok verlaten"; dan vervalt het slot pas na een minuut.
+            const wrap=e.currentTarget;
+            setTimeout(()=>{ if (!document.hasFocus()) return; if (!wrap.contains(document.activeElement)) onSlotLos&&onSlotLos(item.id); }, 0);
+          }}
           onInputCapture={()=>{ if (!readOnly) onSlotBezig&&onSlotBezig(item.id); }}
           style={readOnly?{pointerEvents:"none",opacity:0.75}:undefined}>
           {item.type==="muziek"&&<>
